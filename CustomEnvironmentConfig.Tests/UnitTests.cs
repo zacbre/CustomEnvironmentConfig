@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.IO;
 using CustomEnvironmentConfig.Exceptions;
 using CustomEnvironmentConfig.Tests.Configuration;
 using Xunit;
@@ -591,6 +592,109 @@ namespace CustomEnvironmentConfig.Tests
             Assert.Equal("Base A", config.ValueA);
             Assert.Equal("Overridden B", config.ValueB);
             Assert.Equal("Base C", config.ValueC);
+        }
+
+        [Fact]
+        public void Duplicates_Are_Detected_Within_A_Single_File()
+        {
+            File.WriteAllLines("dadwasf_a.txt", new[]
+            {
+                "ValueA=Base A",
+                "ValueB=Base B",
+                "ValueC=Base C",
+                "ValueA=Duplicate A",
+            });
+
+            var msg = Assert.Throws<DuplicateNameException>(() =>
+            {
+                ConfigurationParser.Parse<OverridableClass>("dadwasf_a.txt");
+            });
+            Assert.Equal("Duplicate key 'ValueA' detected in environment file.", msg.Message);
+
+            Assert.Throws<DuplicateNameException>(() =>
+            {
+                ConfigurationParser.ParseFiles<OverridableClass>("dadwasf_a.txt");
+            });
+        }
+
+        [Fact]
+        public void Duplicates_Are_Detected_Within_An_Override_File()
+        {
+            File.WriteAllLines("dadwaof_a.txt", new[]
+            {
+                "ValueA=Base A",
+                "ValueB=Base B",
+                "ValueC=Base C",
+            });
+            File.WriteAllLines("dadwaof_b.txt", new[]
+            {
+                "ValueB=Overridden B",
+                "ValueB=Duplicate B",
+            });
+
+            // Overriding a key from an earlier file is fine, repeating it inside one file is not.
+            var msg = Assert.Throws<DuplicateNameException>(() =>
+            {
+                ConfigurationParser.ParseFiles<OverridableClass>("dadwaof_a.txt", "dadwaof_b.txt");
+            });
+            Assert.Equal("Duplicate key 'ValueB' detected in environment file.", msg.Message);
+        }
+
+        [Fact]
+        public void Names_The_Key_When_A_Required_Value_Type_Is_Missing()
+        {
+            var dict = new Dictionary<string, string>
+            {
+                {"Item", "Val1"},
+                {"Int", "1"},
+                {"Enum", "Item2"},
+                {"SubItem_Item", "Val2"},
+                {"SubItem_Int", "2"},
+            };
+            EnvironmentVariableSource.SetEnvironment(dict);
+
+            var msg = Assert.Throws<KeyNotFoundException>(() =>
+            {
+                ConfigurationParser.ParseConfiguration<MissingItemsClass>();
+            });
+            Assert.Contains("MissingItemsClass.Bool (looking for env 'Bool')", msg.Message);
+        }
+
+        [Fact]
+        public void Names_The_Key_When_A_Required_Item_Is_Missing_In_A_Sub_Class()
+        {
+            var dict = new Dictionary<string, string>
+            {
+                {"Item", "Val1"},
+                {"Bool", "true"},
+                {"Int", "1"},
+                {"Enum", "Item2"},
+                {"SubItem_Int", "2"},
+            };
+            EnvironmentVariableSource.SetEnvironment(dict);
+            
+            var msg = Assert.Throws<KeyNotFoundException>(() =>
+            {
+                ConfigurationParser.ParseConfiguration<MissingItemsClass>();
+            });
+            Assert.Contains("MissingItemsSubClass.Item (looking for env 'SubItem_Item')", msg.Message);
+        }
+
+        [Fact]
+        public void Names_Every_Missing_Required_Key()
+        {
+            EnvironmentVariableSource.SetEnvironment(new Dictionary<string, string>());
+
+            var msg = Assert.Throws<KeyNotFoundException>(() =>
+            {
+                ConfigurationParser.ParseConfiguration<MissingItemsClass>();
+            });
+            Assert.Contains("MissingItemsClass.Item (looking for env 'Item')", msg.Message);
+            Assert.Contains("MissingItemsClass.Bool (looking for env 'Bool')", msg.Message);
+            Assert.Contains("MissingItemsClass.Int (looking for env 'Int')", msg.Message);
+            Assert.Contains("MissingItemsClass.Enum (looking for env 'Enum')", msg.Message);
+            Assert.Contains("MissingItemsSubClass.Item (looking for env 'SubItem_Item')", msg.Message);
+            Assert.Contains("MissingItemsSubClass.Int (looking for env 'SubItem_Int')", msg.Message);
         }
     }
 }

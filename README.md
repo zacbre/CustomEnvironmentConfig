@@ -5,6 +5,9 @@ Enables binding environment variables and/or environment files to classes.
 
 ## Changelog
 ```
+12/04/2026 [v10.0.16]
+- Fix missing required items not being named when they are a bool, int or enum, or belong to a sub class.
+- Fix a key repeated inside a single file being accepted silently. Overriding a key from an earlier file still works.
 10/27/2026 [v10.0.14]
 - .NET 10 support
 - Add support for parsing from multiple files with overrides
