@@ -176,9 +176,9 @@ namespace CustomEnvironmentConfig
         {
             var type = typeof(T);
             var instance = (T)RuntimeHelpers.GetUninitializedObject(type);
-            var requiredProps = new Dictionary<string, RequiredProperty>();
-            GetProperties(instance, type, null, requiredProps, new (), decryptHandler, posix: null);
-            CheckRequiredProperties(instance, requiredProps);
+            var missingRequiredProperties = new Dictionary<string, RequiredProperty>();
+            GetProperties(instance, type, null, missingRequiredProperties, new (), decryptHandler, posix: null);
+            CheckRequiredProperties(missingRequiredProperties);
             return instance;
         }
         
@@ -191,13 +191,13 @@ namespace CustomEnvironmentConfig
         {
             var type = typeof(T);
             var instance = (T)RuntimeHelpers.GetUninitializedObject(type);
-            var requiredProps = new Dictionary<string, RequiredProperty>();
-            GetProperties(instance, type, null, requiredProps, new (), decryptHandler, posix: posix);
-            CheckRequiredProperties(instance, requiredProps);
+            var missingRequiredProperties = new Dictionary<string, RequiredProperty>();
+            GetProperties(instance, type, null, missingRequiredProperties, new (), decryptHandler, posix: posix);
+            CheckRequiredProperties(missingRequiredProperties);
             return instance;
         }
 
-        private void GetProperties<T>(T instance, Type type, string? prefix, Dictionary<string, RequiredProperty> requiredProps, Stack<Type> recursive, 
+        private void GetProperties<T>(T instance, Type type, string? prefix, Dictionary<string, RequiredProperty> missingRequiredProperties, Stack<Type> recursive, 
                                       Func<string,string,string>? decryptHandler, bool? posix)
         {
             Push(recursive, type);
@@ -236,8 +236,8 @@ namespace CustomEnvironmentConfig
                     switch (required)
                     {
                         case true when string.IsNullOrEmpty(val):
-                            requiredProps.TryAdd($"'{(prefix is not null ? $"{prefix + "_" ?? ""}{itemName}" : itemName)}", new RequiredProperty(prefix, itemName, prop, type));
-                            break;
+                            missingRequiredProperties.TryAdd($"'{(prefix is not null ? $"{prefix + "_" ?? ""}{itemName}" : itemName)}", new RequiredProperty(prefix, itemName, prop, type));
+                            continue;
                         case false when string.IsNullOrEmpty(val):
                         {
                             if (@default is {})
@@ -285,7 +285,7 @@ namespace CustomEnvironmentConfig
                 {
                     // Create new instance of type.
                     var subInstance = RuntimeHelpers.GetUninitializedObject(prop.PropertyType);
-                    GetProperties(subInstance, prop.PropertyType, $"{(prefix is {} ? prefix + "_" : "")}{itemName}", requiredProps, recursive, decryptHandler, posix: posix);
+                    GetProperties(subInstance, prop.PropertyType, $"{(prefix is {} ? prefix + "_" : "")}{itemName}", missingRequiredProperties, recursive, decryptHandler, posix: posix);
                     prop.SetValue(instance, subInstance);
                 }
             }
@@ -303,22 +303,13 @@ namespace CustomEnvironmentConfig
             stack.Push(item);
         }
         
-        private void CheckRequiredProperties<T>(T instance, Dictionary<string, RequiredProperty> requiredProps)
+        private void CheckRequiredProperties(Dictionary<string, RequiredProperty> missingRequiredProperties)
         {
-            var missingProps = new List<RequiredProperty>();
-            foreach (var (_, reqProp) in requiredProps)
-            {
-                if (reqProp.Prop.GetValue(instance) is null or "")
-                {
-                    missingProps.Add(reqProp);
-                }
-            }
-            
-            if (missingProps.Any())
+            if (missingRequiredProperties.Count > 0)
             {
                 throw new KeyNotFoundException(
                     "[CustomEnvironmentConfig] Required configuration environment variables are empty: " +
-                    string.Join(", ", missingProps.Select(p => $"{p.Type.Name}.{p.Prop.Name} (looking for env '{(p.Prefix is not null ? $"{p.Prefix + "_" ?? ""}{p.Name}" : p.Name)}')")));
+                    string.Join(", ", missingRequiredProperties.Values.Select(p => $"{p.Type.Name}.{p.Prop.Name} (looking for env '{(p.Prefix is not null ? $"{p.Prefix + "_" ?? ""}{p.Name}" : p.Name)}')")));
             }
         }
     }

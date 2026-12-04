@@ -10,6 +10,8 @@ namespace CustomEnvironmentConfig.Repositories
     public class FileVariableSource : IEnvironmentSource
     {
         private readonly Dictionary<string, string> _fileValues = new();
+        // One dictionary per file, in the order the files were given.
+        private readonly List<Dictionary<string, string>> _valuesByFile = new();
         private readonly char[] _trimChars = [' ', '"', '\''];
         private readonly ConfigurationTypeEnum _configurationType;
 
@@ -27,8 +29,12 @@ namespace CustomEnvironmentConfig.Repositories
             {
                 if (filename is null) continue;
                 
-                ReadFile(filename, allowDuplicates: true);
+                //Each file is read on its own, so a later file can override an earlier one,
+                //but a key repeated inside one file still throws an exception
+                ReadFile(filename);
             }
+            
+            Consolidate();
         }
         
         public FileVariableSource(string[]? lines = null, bool allowDuplicates = false)
@@ -36,11 +42,13 @@ namespace CustomEnvironmentConfig.Repositories
             if (lines is not null)
             {
                 ReadLines(lines, allowDuplicates);
+                Consolidate();
             }
         }
         
         private void ReadLines(string[] lines, bool allowDuplicates = false)
         {
+            _valuesByFile.Add(new Dictionary<string, string>());
             for (int i = 0; i < lines.Length; i++)
             {
                 var (key, val) = ParseKeyValue(lines[i], i);
@@ -69,7 +77,7 @@ namespace CustomEnvironmentConfig.Repositories
             return stringBuilder.ToString().Trim(['`']);
         }
 
-        private void ReadFile(string fileName, bool allowDuplicates = false)
+        private void ReadFile(string fileName)
         {
             if (_configurationType == ConfigurationTypeEnum.FileOnly)
             {
@@ -79,7 +87,7 @@ namespace CustomEnvironmentConfig.Repositories
                 }
             }
 
-            ReadLines(File.ReadAllLines(fileName), allowDuplicates);
+            ReadLines(File.ReadAllLines(fileName));
         }
         
         private (string?, string?) ParseKeyValue(string line, int currentLine)
@@ -103,12 +111,25 @@ namespace CustomEnvironmentConfig.Repositories
        
         private void AddToStore(string keyName, string keyValue, bool allowDuplicates = false)
         {
-            if (_fileValues.TryAdd(keyName, keyValue)) return;
+            var currentFile = _valuesByFile[^1];
+            if (currentFile.TryAdd(keyName, keyValue)) return;
             
             if (!allowDuplicates)
                 throw new DuplicateNameException($"Duplicate key '{keyName}' detected in environment file.");
             
-            _fileValues[keyName] = keyValue;
+            currentFile[keyName] = keyValue;
+        }
+
+        private void Consolidate()
+        {
+            // Files are merged in the order they were given, so the last file that has a key wins.
+            foreach (var file in _valuesByFile)
+            {
+                foreach (var (key, value) in file)
+                {
+                    _fileValues[key] = value;
+                }
+            }
         }
 
         public string? Get(string keyName)
