@@ -9,6 +9,10 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write   # OIDC token exchanged for a short-lived nuget.org API key
+      contents: read
+      packages: write   # GITHUB_TOKEN push to GitHub Packages
     steps:
       - uses: actions/checkout@v2
       - name: Setup dotnet 10.x
@@ -25,8 +29,14 @@ jobs:
       - name: Add GitHub Packages Nuget Source
         run: dotnet nuget add source --username zacbre --password ${{ secrets.GITHUB_TOKEN }} --store-password-in-clear-text --name github "https://nuget.pkg.github.com/zacbre/index.json"
 
+      - name: NuGet login (OIDC to temporary API key)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ThrDev
+
       - name: Publish to Nuget
-        run: dotnet nuget push **\*.nupkg --source 'https://api.nuget.org/v3/index.json' --api-key ${{secrets.NUGET_API_KEY}}
+        run: dotnet nuget push **\*.nupkg --source 'https://api.nuget.org/v3/index.json' --api-key ${{ steps.login.outputs.NUGET_API_KEY }}
 
       - name: Publish to GitHub Packages
         run: dotnet nuget push **\*.nupkg --source "github" --api-key ${{ secrets.GITHUB_TOKEN }}
